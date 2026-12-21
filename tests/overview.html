@@ -26,6 +26,14 @@ function exerciseOverview(){
   const check=(pass,name)=>{if(!pass)failures.push(name)};
   const fits=el=>el.scrollWidth<=el.clientWidth+1;
   try{
+    const selector=$('cycleSelect'),measure=document.createElement('canvas').getContext('2d');
+    const selectorFits=()=>{
+      const styles=getComputedStyle(selector);
+      measure.font=styles.fontSize+' '+styles.fontFamily;
+      const space=selector.clientWidth-parseFloat(styles.paddingLeft)-parseFloat(styles.paddingRight)-18;
+      return Array.from(selector.options).every(option=>measure.measureText(option.textContent).width<=space);
+    };
+    check(selectorFits(),'month selector');
     state=initial();
     const start=add(monday(today()),-7);
     Object.assign(state.pay,{frequency:'fourweekly',anchor:add(start,-1),amount:600000});
@@ -35,6 +43,7 @@ function exerciseOverview(){
     state.expenses=[['living',start,40000],['living',today(),12500],['surplus',today(),5000]]
       .map(([pool,date,amount],i)=>({id:String(i),name:'Example '+i,pool,date,amount}));
     render();
+    check(selectorFits(),'date selector');
     const expect=(id,cents)=>check($(id).textContent===money(cents),id);
     expect('weeklyLeft',57500);
     expect('allowancesLeft',197500);
