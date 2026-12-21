@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en-AU">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PayCycle overview checks</title>
+<style>
+  body { margin:16px; font:14px system-ui,sans-serif; color:#173e53; background:#eef2f5 }
+  h1 { font-size:20px; margin:0 0 4px }
+  p { margin:4px 0 12px }
+  main { display:flex; flex-wrap:wrap; gap:12px; align-items:start }
+  section { max-width:100%; overflow:auto }
+  iframe { display:block; border:0; background:white }
+  strong { display:block; padding:6px 0 }
+  [data-pass=true] { color:#216441 }
+  [data-pass=false] { color:#a93536 }
+</style>
+<h1>PayCycle overview checks</h1>
+<p>Sample data only. Each view runs in an isolated frame with cloud sync disabled.</p>
+<output id="result">Loading…</output>
+<main></main>
+<script>
+// Run against the actual page and its CSS in frames without same-origin access.
+function exerciseOverview(){
+  const failures=[];
+  const check=(pass,name)=>{if(!pass)failures.push(name)};
+  const fits=el=>el.scrollWidth<=el.clientWidth+1;
+  try{
+    state=initial();
+    const start=add(monday(today()),-7);
+    Object.assign(state.pay,{frequency:'fourweekly',anchor:add(start,-1),amount:600000});
+    Object.assign(state.living,{trackStart:start,amount:70000});
+    selected=currentKey();
+    state.items=[{id:'bill',name:'Example bill',kind:'expense',date:start,amount:35000,paid:false}];
+    state.expenses=[['living',start,40000],['living',today(),12500],['surplus',today(),5000]]
+      .map(([pool,date,amount],i)=>({id:String(i),name:'Example '+i,pool,date,amount}));
+    render();
+    const expect=(id,cents)=>check($(id).textContent===money(cents),id);
+    expect('weeklyLeft',57500);
+    expect('allowancesLeft',197500);
+    expect('availStat',310000);
+    expect('estimatedBalanceStat',507500);
+    check($('estimatedBalanceNote').textContent.includes(money(35000)),'reserved bill');
+    check($('weeklyLeft').getBoundingClientRect().bottom<=640,'weekly amount below 640px');
+    const overview=document.querySelector('.balance-estimate');
+    overview.open=true;
+    check(fits(overview)&&fits(document.documentElement),'expanded width');
+    overview.open=false;
+    state.items[0].paid=true;
+    state.living.mode='redistribute';
+    render();
+    expect('estimatedBalanceStat',507500);
+    check(!$('estimatedBalanceNote').textContent.includes(money(35000)),'paid bill');
+    state.expenses[1].amount=95000;
+    render();
+    expect('weeklyLeft',0);
+    expect('estimatedBalanceStat',425000);
+    for(const pay of [0,1743210]){
+      state.pay.amount=pay;
+      render();
+      check(fits(document.documentElement),'page width');
+      for(const el of document.querySelectorAll('.balanceFigures strong, .stat .value')){
+        check(fits(el)&&el.clientHeight<=parseFloat(getComputedStyle(el).lineHeight)+1,'amount wraps in '+el.id);
+      }
+    }
+    state.pay.amount=600000;
+    state.living.mode='surplus';
+    state.items[0].paid=false;
+    state.expenses[1].amount=12500;
+    render();
+  }catch(e){failures.push(e.message)}
+  parent.postMessage({failures},'*');
+}
+async function run(){
+  const response=await fetch('../index.html?_update=overview',{cache:'no-store'});
+  if(!response.ok)throw Error('Could not load the app');
+  const doc=new DOMParser().parseFromString(await response.text(),'text/html');
+  // Only the local budget script runs. The fixture never opens a Firebase session.
+  const localScript=doc.scripts[0];
+  if(!localScript?.textContent.includes('function renderBalance('))throw Error('Expected the updated budget script');
+  doc.querySelectorAll('link,script').forEach(el=>el.remove());
+  const policy=doc.createElement('meta');
+  policy.httpEquiv='Content-Security-Policy';
+  policy.content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
+  doc.head.prepend(policy);
+  localScript.textContent="const localStorage={getItem(){return null},setItem(){}};\n"+localScript.textContent;
+  const test=doc.createElement('script');
+  test.textContent='('+exerciseOverview.toString()+')()';
+  doc.body.append(localScript,test);
+  const widths=[390,320,430,768,1280], results=new Map();
+  const output=document.getElementById('result');
+  output.textContent='Running checks…';
+  for(const width of widths){
+    const section=document.createElement('section'),label=document.createElement('strong'),frame=document.createElement('iframe');
+    label.textContent=width+' px · Running…';
+    frame.title='Overview at '+width+' px';
+    frame.width=width;
+    frame.height=width<600?800:640;
+    frame.setAttribute('sandbox','allow-scripts');
+    window.addEventListener('message',event=>{
+      if(event.source!==frame.contentWindow||!Array.isArray(event.data?.failures))return;
+      const fails=event.data.failures;
+      label.dataset.pass=String(!fails.length);
+      label.textContent=width+' px · '+(fails.length?'Failed · '+fails.join(', '):'Passed');
+      results.set(width,!fails.length);
+      output.textContent=[...results.values()].filter(Boolean).length+' of '+widths.length+' screen sizes passed';
+    });
+    frame.srcdoc='<!doctype html>'+doc.documentElement.outerHTML;
+    section.append(label,frame);
+    document.querySelector('main').append(section);
+  }
+}
+run().catch(e=>document.getElementById('result').textContent=e.message);
+</script>
+</html>
