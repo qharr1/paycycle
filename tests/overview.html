@@ -77,6 +77,21 @@ function exerciseOverview(){
     state.items[0].paid=false;
     state.expenses[1].amount=12500;
     render();
+    const view=$('overviewView'),panel=$('spendingPace'),snapshot=JSON.stringify(state);
+    const choose=v=>{view.value=v;view.dispatchEvent(new Event('change'))};
+    check(view.value==='classic'&&panel.classList.contains('hidden'),'Classic default');
+    choose('beta');
+    check(savedView()==='beta'&&!panel.classList.contains('hidden'),'enable beta');
+    const c=cycle(),e=entries(c),p=spendingPace(c,e,stats(c,e),today());
+    check(p.week.spent===12500&&p.period.spent===57500&&p.period.budget===565000,'pace totals');
+    const measureWeek=n=>paceMeasure('2026-12-21','2026-12-27','2026-12-24',80000,n,true);
+    check(measureWeek(60000).delta===14286&&measureWeek(60000).status==='Above pace'&&measureWeek(80001).status==='Over budget','pace alerts');
+    panel.open=true;
+    check(fits(panel)&&fits(document.documentElement),'beta width');
+    expect('estimatedBalanceStat',507500);
+    choose('classic');
+    check(savedView()==='classic'&&panel.classList.contains('hidden')&&snapshot===JSON.stringify(state),'restore Classic');
+    choose('beta');
   }catch(e){failures.push(e.message)}
   parent.postMessage({failures},'*');
 }
@@ -92,7 +107,7 @@ async function run(){
   policy.httpEquiv='Content-Security-Policy';
   policy.content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'";
   doc.head.prepend(policy);
-  localScript.textContent="const localStorage={getItem(){return null},setItem(){}};\n"+localScript.textContent;
+  localScript.textContent="const localStorage={values:new Map(),getItem(k){return this.values.get(k)??null},setItem(k,v){this.values.set(k,v)}};\n"+localScript.textContent;
   const test=doc.createElement('script');
   test.textContent='('+exerciseOverview.toString()+')()';
   doc.body.append(localScript,test);
